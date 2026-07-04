@@ -635,8 +635,11 @@ func (conn *Conn) onWGDisconnected() {
 	conn.Log.Warnf("WireGuard handshake timeout detected, closing current connection")
 
 	if (conn.currentConnPriority == conntype.ICEP2P || conn.currentConnPriority == conntype.ICETurn) && conn.activeLocalIceIP != "" {
-		conn.Log.Infof("denylisting failed local candidate IP: %s", conn.activeLocalIceIP)
-		conn.failedCandidates.add(conn.activeLocalIceIP)
+		if conn.failedCandidates.registerFailure(conn.activeLocalIceIP) {
+			conn.Log.Infof("resetting failed-candidate denylist after repeated WireGuard timeouts; ICE will re-evaluate all local candidates")
+		} else {
+			conn.Log.Infof("denylisting failed local candidate IP: %s", conn.activeLocalIceIP)
+		}
 	}
 
 	// Close the active connection based on current priority
@@ -852,7 +855,7 @@ func (conn *Conn) setRelayedProxy(proxy wgproxy.Proxy) {
 
 // onWGHandshakeSuccess is called when the first WireGuard handshake is detected
 func (conn *Conn) onWGHandshakeSuccess(when time.Time) {
-	conn.failedCandidates.clear()
+	conn.failedCandidates.registerSuccess()
 	conn.metricsStages.RecordWGHandshakeSuccess(when)
 	conn.recordConnectionMetrics()
 }
