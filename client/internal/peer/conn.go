@@ -136,6 +136,11 @@ type Conn struct {
 	// Connection stage timestamps for metrics
 	metricsRecorder MetricsRecorder
 	metricsStages   *MetricsStages
+
+	// activeLocalIceIP is the local ICE candidate IP of the current connection.
+	activeLocalIceIP string
+	// failedCandidates excludes local ICE candidate IPs whose WireGuard handshake failed.
+	failedCandidates *failedCandidateDenylist
 }
 
 // NewConn creates a new not opened Conn to the remote peer.
@@ -163,6 +168,7 @@ func NewConn(config ConnConfig, services ServiceDependencies) (*Conn, error) {
 		endpointUpdater:    NewEndpointUpdater(connLog, config.WgConfig, isController(config)),
 		wgWatcher:          NewWGWatcher(connLog, config.WgConfig.WgInterface, config.Key, dumpState),
 		metricsRecorder:    services.MetricsRecorder,
+		failedCandidates:   newFailedCandidateDenylist(),
 	}
 
 	return conn, nil
@@ -407,6 +413,12 @@ func (conn *Conn) onICEConnectionIsReady(priority conntype.ConnPriority, iceConn
 		wgProxy.Work()
 	}
 
+	if localIP, _, err := net.SplitHostPort(iceConnInfo.LocalIceCandidateEndpoint); err == nil {
+		conn.activeLocalIceIP = localIP
+	} else {
+		conn.activeLocalIceIP = iceConnInfo.LocalIceCandidateEndpoint
+	}
+
 	conn.Log.Infof("configure WireGuard endpoint to: %s", ep.String())
 	updateTime := time.Now()
 	conn.enableWgWatcherIfNeeded(updateTime)
@@ -622,6 +634,11 @@ func (conn *Conn) onWGDisconnected() {
 
 	conn.Log.Warnf("WireGuard handshake timeout detected, closing current connection")
 
+	if (conn.currentConnPriority == conntype.ICEP2P || conn.currentConnPriority == conntype.ICETurn) && conn.activeLocalIceIP != "" {
+		conn.Log.Infof("denylisting failed local candidate IP: %s", conn.activeLocalIceIP)
+		conn.failedCandidates.add(conn.activeLocalIceIP)
+	}
+
 	// Close the active connection based on current priority
 	switch conn.currentConnPriority {
 	case conntype.Relay:
@@ -835,6 +852,7 @@ func (conn *Conn) setRelayedProxy(proxy wgproxy.Proxy) {
 
 // onWGHandshakeSuccess is called when the first WireGuard handshake is detected
 func (conn *Conn) onWGHandshakeSuccess(when time.Time) {
+	conn.failedCandidates.clear()
 	conn.metricsStages.RecordWGHandshakeSuccess(when)
 	conn.recordConnectionMetrics()
 }

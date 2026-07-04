@@ -13,6 +13,8 @@ type Config struct {
 	InterfaceBlackList   []string
 	DisableIPv6Discovery bool
 
+	FailedLocalIPs []string
+
 	UDPMux      ice.UDPMux
 	UDPMuxSrflx ice.UniversalUDPMux
 

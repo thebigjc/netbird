@@ -215,6 +215,8 @@ func (w *WorkerICE) Close() {
 func (w *WorkerICE) reCreateAgent(dialerCancel context.CancelFunc, candidates []ice.CandidateType) (*icemaker.ThreadSafeAgent, error) {
 	w.portForwardAttempted = false
 
+	w.config.ICEConfig.FailedLocalIPs = w.conn.failedCandidates.list()
+
 	agent, err := icemaker.NewAgent(w.ctx, w.iFaceDiscover, w.config.ICEConfig, candidates, w.localUfrag, w.localPwd)
 	if err != nil {
 		return nil, fmt.Errorf("create agent: %w", err)
@@ -361,6 +363,13 @@ func (w *WorkerICE) onICECandidate(candidate ice.Candidate) {
 	// nil means candidate gathering has been ended
 	if candidate == nil {
 		return
+	}
+
+	for _, failedIP := range w.config.ICEConfig.FailedLocalIPs {
+		if candidate.Address() == failedIP {
+			w.log.Debugf("filtering out denylisted local candidate IP from signaling: %s", candidate.Address())
+			return
+		}
 	}
 
 	// TODO: reported port is incorrect for CandidateTypeHost, makes understanding ICE use via logs confusing as port is ignored

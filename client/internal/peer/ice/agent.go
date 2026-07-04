@@ -3,6 +3,7 @@ package ice
 import (
 	"context"
 	"fmt"
+	"net"
 	"sync"
 	"time"
 
@@ -54,6 +55,15 @@ func NewAgent(ctx context.Context, iFaceDiscover stdnet.ExternalIFaceDiscover, c
 		Urls:                   config.StunTurn.Load(),
 		CandidateTypes:         candidateTypes,
 		InterfaceFilter:        stdnet.InterfaceFilter(config.InterfaceBlackList),
+		IPFilter: func(ip net.IP) bool {
+			for _, failedIP := range config.FailedLocalIPs {
+				if ip.String() == failedIP {
+					log.Debugf("filtering out previously failed candidate local IP: %s", ip)
+					return false
+				}
+			}
+			return true
+		},
 		UDPMux:                 config.UDPMux,
 		UDPMuxSrflx:            config.UDPMuxSrflx,
 		NAT1To1IPs:             config.NATExternalIPs,
